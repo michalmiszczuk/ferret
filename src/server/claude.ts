@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { installSkills, registerMcp, registrationMessage, SKILL_NAMES } from "../cli/setup";
 import type { ClaudeConnectResult, ClaudeStatus } from "../shared/api-types";
+import { hooksState, installHooks } from "./agents/hooks-install";
 
 export type { ClaudeConnectResult, ClaudeStatus };
 
@@ -34,6 +35,8 @@ export function createClaudeIntegration(opts: ClaudeIntegrationOptions): ClaudeI
     opts.claudeJsonPath ??
     (process.env.CLAUDE_CONFIG_DIR ? path.join(process.env.CLAUDE_CONFIG_DIR, ".claude.json") : path.join(os.homedir(), ".claude.json"));
   const register = opts.register ?? registerMcp;
+  // Badger hooks go to the same server as the MCP endpoint.
+  const hooksPort = Number(new URL(opts.mcpUrl).port) || 4477;
 
   async function mcpRegistered(): Promise<boolean> {
     try {
@@ -59,23 +62,30 @@ export function createClaudeIntegration(opts: ClaudeIntegrationOptions): ClaudeI
     const skillsInstalled = skills.every(Boolean);
     const skillsOutdated = (await Promise.all(SKILL_NAMES.map(skillOutdated))).some(Boolean);
     const registered = await mcpRegistered();
+    const hooks = await hooksState(claudeHome, hooksPort);
     return {
-      connected: skillsInstalled && !skillsOutdated && registered,
+      connected: skillsInstalled && !skillsOutdated && registered && hooks === "ok",
       skillsInstalled,
       skillsOutdated,
       mcpRegistered: registered,
+      hooksInstalled: hooks !== "missing",
+      hooksOutdated: hooks === "outdated",
     };
   }
 
   async function connect(): Promise<ClaudeConnectResult> {
     await installSkills(opts.skillsDir, claudeHome);
+    const hooks = await installHooks(claudeHome, hooksPort);
+    const hooksNote = hooks.ok
+      ? " Restart your Claude chats so they pick up Ferret's hooks (hooks only run in folders you've trusted in Claude Code)."
+      : ` Badger hooks were not installed: ${hooks.reason} Add this to ~/.claude/settings.json yourself:\n${hooks.snippet}`;
     const res = await register(opts.mcpUrl);
     const alreadyThere = !res.ok && /already exists/i.test(res.output);
     const ok = res.ok || alreadyThere;
     const message = ok
       ? "Claude connected. Start a new Claude Code session and run /ai-review."
       : registrationMessage(res, opts.mcpUrl);
-    return { ok, message: res.ok ? `${registrationMessage(res, opts.mcpUrl)} ${message}` : message };
+    return { ok, message: (res.ok ? `${registrationMessage(res, opts.mcpUrl)} ${message}` : message) + hooksNote };
   }
 
   return { status, connect };

@@ -2,6 +2,7 @@ import type {
   ClaudeConnectResult, ClaudeStatus, CommitSummary, EnvStatus, FileResponse, Job, PrSummary, ProposalSummary, ReviewSummary, StepView, StoreEvent,
 } from "../shared/api-types";
 import type { DecisionKind, Proposal } from "../shared/proposal";
+import type { AgentSessionView } from "../shared/agents";
 
 export interface RepoInfo {
   isRepo: boolean;
@@ -21,6 +22,10 @@ async function json<T>(res: Response): Promise<T> {
 const enc = encodeURIComponent;
 
 export const fetchReviews = () => fetch("/api/reviews").then((r) => json<ReviewSummary[]>(r));
+// ---- Badger ----
+export const fetchAgents = () => fetch("/api/agents").then((r) => json<{ sessions: AgentSessionView[] }>(r)).then((r) => r.sessions);
+export const markAgentSeen = (sessionId: string) => fetch(`/api/agents/${enc(sessionId)}/seen`, { method: "POST" }).then((r) => json<{ ok: boolean }>(r));
+export const clearEndedAgents = () => fetch("/api/agents/ended", { method: "DELETE" }).then((r) => json<{ removed: number }>(r));
 // ---- ClickUp ----
 export interface ClickUpPerson {
   id: number;
@@ -208,7 +213,8 @@ export const acceptSteps =(id: string, stepIds: string[], texts: Record<string, 
     `/api/proposals/${enc(id)}/accept-steps`,
     { stepIds, texts },
   );
-export const deleteProposal =(id: string) => fetch(`/api/proposals/${enc(id)}`, { method: "DELETE" }).then((r) => json<{ ok: true }>(r));
+export const clearProposals = () => fetch("/api/proposals", { method: "DELETE" }).then((r) => json<{ deleted: number }>(r));
+export const deleteProposal = (id: string) => fetch(`/api/proposals/${enc(id)}`, { method: "DELETE" }).then((r) => json<{ ok: true }>(r));
 
 /** Native folder dialog (desktop app). Returns null when cancelled; throws when this build has no dialog. */
 export const pickFolder = () => postJson<{ path?: string; cancelled?: boolean }>("/api/pick-folder", {}).then((r) => r.path ?? null);

@@ -19,6 +19,8 @@ export interface RunOptions {
   /** The claude executable; a .js/.cjs/.mjs path is run with node (the fake CLI in tests). Default: "claude" on PATH. */
   claudePath?: string;
   env?: NodeJS.ProcessEnv;
+  /** --session-id: lets Badger's hooks tie this run to the Ferret job that started it. */
+  sessionId?: string;
 }
 
 export interface RunResult {
@@ -46,6 +48,7 @@ export function buildClaudeArgs(o: RunOptions): string[] {
     "--allowedTools",
     o.allowedTools.join(" "),
     ...(o.model ? ["--model", o.model] : []),
+    ...(o.sessionId ? ["--session-id", o.sessionId] : []),
     ...(o.addDirs ?? []).flatMap((d) => ["--add-dir", d]),
     // Never load a project's settings/hooks/.mcp.json, whatever the cwd is: only the user's own settings and the
     // MCP servers we pass apply. (Without --mcp-config, --strict-mcp-config means "no MCP servers".)

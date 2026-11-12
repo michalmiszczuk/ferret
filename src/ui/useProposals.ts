@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ProposalSummary, StepView, StoreEvent } from "../shared/api-types";
 import { acceptAllCommand, acceptStepsCommand, decisionCommand, isSettled, type DecisionKind } from "../shared/proposal";
-import { acceptAll, acceptSteps, decideStep, deleteProposal, fetchProposal, fetchProposals, refreshStep, type DecisionResult, type ProposalFull } from "./api";
+import { acceptAll, acceptSteps, clearProposals, decideStep, deleteProposal, fetchProposal, fetchProposals, refreshStep, type DecisionResult, type ProposalFull } from "./api";
 
 export type Mode = "reviews" | "proposals";
 const MODE_KEY = "ferret.mode";
@@ -129,9 +129,10 @@ export function useProposals({ mode, setMode, showToast, reviewOpen }: Deps) {
           setMode("proposals");
           open(e.proposalId);
         };
-        const somethingOpen = modeRef.current === "proposals" ? Boolean(idRef.current) : reviewOpen();
-        if (!somethingOpen) openIt();
-        else showToast("New proposal arrived.", 15000, { label: "Open it", run: openIt });
+        // A new proposal always opens (the user asked for it); a hint says where they were, in case they want back.
+        const wasElsewhere = modeRef.current === "reviews" ? reviewOpen() : Boolean(idRef.current && idRef.current !== e.proposalId);
+        openIt();
+        if (wasElsewhere) showToast("New proposal opened.", 5000);
       } else if (e.proposalId === idRef.current) {
         void reload(e.proposalId);
       }
@@ -154,14 +155,17 @@ export function useProposals({ mode, setMode, showToast, reviewOpen }: Deps) {
     setProposal((p) => (p && p.id === id ? { ...p, steps: p.steps.map((s) => (s.stepId === step.stepId ? step : s)) } : p));
 
   const run = useCallback(
-    async (id: string, sid: string, go: () => Promise<DecisionResult>, command: string) => {
+    /** Resolves true when the decision was recorded (the comment box can then be cleared). */
+    async (id: string, sid: string, go: () => Promise<DecisionResult>, command: string): Promise<boolean> => {
       setBusy(true);
       try {
         const r = await go();
         mergeStep(id, r.step);
         feedback(r, command);
+        return true;
       } catch (e) {
         showToast(`Decision failed: ${errMsg(e)}`, 8000);
+        return false;
       } finally {
         setBusy(false);
       }
@@ -170,8 +174,8 @@ export function useProposals({ mode, setMode, showToast, reviewOpen }: Deps) {
   );
 
   const decide = useCallback(
-    (kind: DecisionKind, text?: string) => {
-      if (!proposal || !stepId) return;
+    async (kind: DecisionKind, text?: string): Promise<boolean> => {
+      if (!proposal || !stepId) return false;
       const t = text?.trim() || undefined;
       return run(proposal.id, stepId, () => decideStep(proposal.id, stepId, kind, t), decisionCommand(proposal.id, stepId, { kind, text: t }));
     },
@@ -286,6 +290,19 @@ export function useProposals({ mode, setMode, showToast, reviewOpen }: Deps) {
     }
   }, [proposal, loadList, showToast]);
 
+  const clearAll = useCallback(async () => {
+    if (!confirm(`Delete all ${proposals.length} proposals? This can't be undone.`)) return;
+    try {
+      await clearProposals();
+      idRef.current = null;
+      setProposalId(null);
+      setProposal(null);
+      await loadList();
+    } catch (e) {
+      showToast(`Clear failed: ${errMsg(e)}`, 6000);
+    }
+  }, [proposals.length, loadList, showToast]);
+
   const move = useCallback(
     (delta: number) => {
       if (!proposal || proposal.steps.length === 0) return;
@@ -324,6 +341,6 @@ export function useProposals({ mode, setMode, showToast, reviewOpen }: Deps) {
 
   return {
     proposals, proposalId, proposal, step, stepId, setStepId, open, onEvent, decide, refresh, acceptRemaining, remove, busy, askRef,
-    queued, clickStep, approveAndNext, sendQueued, clearQueue,
+    queued, clickStep, approveAndNext, sendQueued, clearQueue, clearAll,
   };
 }

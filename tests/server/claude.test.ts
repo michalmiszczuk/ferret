@@ -24,6 +24,7 @@ describe("Claude integration status", () => {
     const { integration } = await setup();
     expect(await integration.status()).toEqual({
       connected: false, skillsInstalled: false, skillsOutdated: false, mcpRegistered: false,
+      hooksInstalled: false, hooksOutdated: false,
     });
   });
 

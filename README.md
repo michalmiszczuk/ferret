@@ -145,6 +145,24 @@ The header's **Reviews | Proposals** switch opens the second mode. Here a Claude
 
 Proposals are stored in `~/.review-app/proposals/`, survive restarts, and are done when every step is applied, declined or skipped; **Delete** in the header removes the open one, and done proposals fold into *Done proposals* under the list.
 
+## Badger: see what all your agents are doing
+
+The thin strip on the left edge of Ferret shows every Claude Code chat running on this machine, one dot each. Click it, or press `g`, to slide out the drawer (`Esc` closes it).
+
+| Dot | Means |
+|---|---|
+| 🟣 pulsing violet | **Blocked on you**: a permission prompt, a question Claude asked, or a subagent that needs input |
+| 🟢 green | Working. A small number under it = subagents still running |
+| ⚪ grey with ✓ | Finished its turn and you haven't looked yet; opening its row in the drawer clears the ✓ |
+| ⚪ grey | Finished its turn, idle |
+| ◯ hollow | A chat started before Ferret's hooks were installed: restart that chat to track it |
+
+In the drawer, each chat shows its folder, what it is doing right now (`Edit src/server/api.ts`, `waiting for 3 agents`), its last message when idle, and links to the reviews and proposals it sent to Ferret. Under it are the **subagents** it spawned: when `/code-review` fans out seven reviewers you see seven rows, each with what it was asked, what it is doing, and when it finishes, what it came back with (greyed, kept until the chat ends). Ferret's own **Review ▶** runs appear too, marked **F**. Closed chats move to *Ended* (**Clear ended** removes them).
+
+**Setup.** Badger is fed by Claude Code hooks: **Connect / Update Claude** adds Ferret's entries to `~/.claude/settings.json` (only its own; your hooks are kept, and a file Ferret can't parse is left alone with a snippet to paste). **Restart your chats** afterwards: hooks load when a chat starts, and only in folders you have trusted in Claude Code. Hooks post to `http://127.0.0.1:4477/api/hooks`; nothing leaves your machine, and if Ferret isn't running Claude simply carries on.
+
+Ferret never controls the agents: it only watches. Badger's state is kept in `~/.review-app/agents.json`.
+
 ## Develop
 
 ```
@@ -163,11 +181,13 @@ Dev scripts (`npx tsx scripts/<name>`), none of them touch your real data (scrat
 | `try-ui.ts` | Preview server on :4478 with a running review job (`?panel=review` opens the Review panel) |
 | `try-proposal-ui.ts` | Preview server on :4480 with seeded proposals: an active one, a stale step, a done one; decisions go to a printing spy instead of a chat |
 | `try-proposal.ts` | Proposal store, MCP tools and HTTP API end to end; prints `ok: …` per check |
+| `try-agents.ts` | Badger: hook normaliser, agent state rules, hook install on a temp settings file, `/api/hooks` + `/api/agents`; `--serve` keeps a demo on :4480 |
+| `spike-hooks.ts` | Records the real hook payloads of one headless chat with a subagent (spends a little Claude usage; uses `--settings`, never your settings file) |
 | `try-review.ts`, `try-jobs.ts`, `try-runner.ts` | Headless review runs (`--mode submit|ok|error|real`) |
 | `try-start-review.ts` | A chat handing a review to Ferret (`start_review`) with notes |
 | `try-deliver.ts`, `try-session.ts` | Delivery into a running Claude session; finding the latest chat of a folder |
 | `try-clickup.ts`, `try-whiteboard.ts`, `try-explain.ts` | ClickUp (mock server), Whiteboard drawing, explain-first |
 
-Screenshot a preview: `SCREENSHOT_URL=http://127.0.0.1:4480/ npm run screenshot -- out.png` (the folder of `out.png` must exist).
+Screenshot a preview: `SCREENSHOT_URL=http://127.0.0.1:4480/ npm run screenshot -- out.png` (the folder of `out.png` must exist; `SCREENSHOT_EVAL="…"` runs JS in the page first).
 
 Project status, decisions and the roadmap: `docs/STATUS.md`; designs and plans: `docs/superpowers/specs/`, `docs/superpowers/plans/`.

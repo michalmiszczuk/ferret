@@ -18,6 +18,9 @@ import { ProposalPane } from "./components/ProposalPane";
 import { ReviewPanel } from "./components/ReviewPanel";
 import { StepCard } from "./components/StepCard";
 import { initialMode, proposalIdFromUrl, remainingToAccept, useProposals, type Mode } from "./useProposals";
+import { useAgents } from "./useAgents";
+import { AgentsRail } from "./components/AgentsRail";
+import { AgentsDrawer } from "./components/AgentsDrawer";
 
 function idFromUrl(): string | null {
   const m = location.pathname.match(/^\/r\/([\w-]+)/);
@@ -54,6 +57,10 @@ export function App() {
   const [mode, setMode] = useState<Mode>(initialMode);
   const reviewOpen = useCallback(() => Boolean(reviewIdRef.current), []);
   const pm = useProposals({ mode, setMode, showToast, reviewOpen });
+  // Badger: the agents strip on the left edge. App owns the one SSE subscription and forwards agents-changed.
+  const agentsPanel = useAgents();
+  const agentsChangedRef = useRef(agentsPanel.onChanged);
+  agentsChangedRef.current = agentsPanel.onChanged;
   useEffect(() => {
     // Leaving Proposals mode: the URL goes back to the open review (the hook pushes /p/<id> on the way in).
     if (mode === "reviews" && location.pathname.startsWith("/p/")) history.replaceState(null, "", reviewIdRef.current ? `/r/${reviewIdRef.current}` : "/");
@@ -196,6 +203,10 @@ export function App() {
         }
         if ("proposalId" in e) {
           onProposalEvent(e);
+          return;
+        }
+        if (e.type === "agents-changed") {
+          agentsChangedRef.current();
           return;
         }
         void loadReviews();
@@ -535,6 +546,7 @@ export function App() {
         proposal={pm.proposal}
         onSwitchProposal={pm.open}
         onDeleteProposal={() => void pm.remove()}
+        onClearProposals={() => void pm.clearAll()}
         claude={claude}
         connecting={connecting}
         onConnect={onConnect}
@@ -576,6 +588,25 @@ export function App() {
         }}
       />
       {dragging && <div className="drop-hint">Drop a Ferret review (.md) to import it</div>}
+      <div className={`agents-layout${agentsPanel.open ? " agents-open" : ""}`}>
+      <AgentsRail sessions={agentsPanel.sessions} open={agentsPanel.open} onToggle={agentsPanel.toggle} />
+      {agentsPanel.open && (
+        <AgentsDrawer
+          sessions={agentsPanel.sessions}
+          hasEvents={agentsPanel.hasEvents}
+          onSeen={agentsPanel.seen}
+          onClearEnded={agentsPanel.clearEnded}
+          onReview={(id) => {
+            setMode("reviews");
+            openReview(id);
+          }}
+          onProposal={(id) => {
+            setMode("proposals");
+            pm.open(id);
+          }}
+          onJob={() => setMode("reviews")}
+        />
+      )}
       {mode === "proposals" ? (
         <div className="main">
           <ProposalPane proposals={pm.proposals} proposal={pm.proposal} stepId={pm.stepId} onSelect={pm.clickStep} queued={pm.queued} onOpen={pm.open} top={jobCards} />
@@ -585,7 +616,7 @@ export function App() {
               step={pm.step}
               index={pm.proposal.steps.findIndex((s) => s.stepId === pm.step!.stepId)}
               busy={pm.busy}
-              onDecide={(kind, text) => void pm.decide(kind, text)}
+              onDecide={(kind, text) => pm.decide(kind, text)}
               onRefresh={() => void pm.refresh()}
               onAcceptAll={() => void pm.acceptRemaining()}
               remaining={remainingToAccept(pm.proposal)}
@@ -691,6 +722,7 @@ export function App() {
           )}
         </div>
       )}
+      </div>
       {toast && (
         <div className="toast" role="status">
           {toast.msg}

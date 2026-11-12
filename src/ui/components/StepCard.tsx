@@ -44,14 +44,33 @@ function StepDiff({ proposalId, step: s }: { proposalId: string; step: StepView 
     };
   }, [proposalId, s.file, s.stepId, s.status, mode, canFull]);
 
-  const context = useMemo<DiffContext | undefined>(() => {
+  // `before`/`after` set only when the step's text was part of a line: the whole lines, before and after the swap.
+  const context = useMemo<(DiffContext & { before?: string; after?: string }) | undefined>(() => {
     if (mode !== "full" || !content) return undefined;
-    const lines = content.replace(/\r\n/g, "\n").split("\n");
+    const text = content.replace(/\r\n/g, "\n");
+    const lines = text.split("\n");
     if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
     const hint = s.lineStart ?? 1;
     const at = (s.before && locate(lines, s.before, hint)) || (s.status === "applied" && s.after ? locate(lines, s.after, hint) : null);
-    if (!at) return undefined;
-    return { prefix: lines.slice(0, at.start), suffix: lines.slice(at.start + at.len), startLine: at.start + 1 };
+    if (at) return { prefix: lines.slice(0, at.start), suffix: lines.slice(at.start + at.len), startLine: at.start + 1 };
+    // `before` is part of a line (or spans parts of several): widen to the whole lines that hold it and show those
+    // lines before and after the replacement, so the change still sits in place.
+    const b = s.before?.replace(/\r\n/g, "\n");
+    if (!b || s.status === "applied") return undefined;
+    const lineStartOffset = (n: number) => lines.slice(0, n).reduce((acc, l) => acc + l.length + 1, 0);
+    // The occurrence nearest the hinted line.
+    let best = -1;
+    for (let from = text.indexOf(b); from !== -1; from = text.indexOf(b, from + 1)) {
+      const line = text.slice(0, from).split("\n").length - 1;
+      if (best === -1 || Math.abs(line - (hint - 1)) < Math.abs(text.slice(0, best).split("\n").length - 1 - (hint - 1))) best = from;
+    }
+    if (best === -1) return undefined;
+    const first = text.slice(0, best).split("\n").length - 1;
+    const last = first + b.split("\n").length - 1;
+    const whole = lines.slice(first, last + 1).join("\n");
+    const offset = best - lineStartOffset(first);
+    const replaced = whole.slice(0, offset) + (s.after ?? "") + whole.slice(offset + b.length);
+    return { prefix: lines.slice(0, first), suffix: lines.slice(last + 1), startLine: first + 1, before: whole, after: replaced };
   }, [mode, content, s.before, s.after, s.status, s.lineStart]);
 
   const fallback =
@@ -75,7 +94,14 @@ function StepDiff({ proposalId, step: s }: { proposalId: string; step: StepView 
         {mode === "full" && canFull && content === undefined && <span className="muted small">Loading the file…</span>}
         {fallback && <span className="muted small">{fallback}</span>}
       </div>
-      <DiffView before={s.before} after={s.after} file={s.file} notes={s.notes} context={context} firstLine={s.lineStart ?? 1} />
+      <DiffView
+        before={context?.before ?? s.before}
+        after={context?.after ?? s.after}
+        file={s.file}
+        notes={s.notes}
+        context={context}
+        firstLine={s.lineStart ?? 1}
+      />
     </>
   );
 }
@@ -86,7 +112,8 @@ interface Props {
   step: StepView;
   index: number;
   busy: boolean;
-  onDecide(kind: DecisionKind, text?: string): void;
+  /** Resolves true when the decision was recorded; the comment box is cleared then. */
+  onDecide(kind: DecisionKind, text?: string): Promise<boolean>;
   /** Ask Claude to re-read the file and revise this (stale) step. */
   onRefresh(): void;
   onAcceptAll(): void;
@@ -110,6 +137,10 @@ export function StepCard({
   // Re-opening an approved step shows the comment it was approved with, so it can be edited and approved again.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => setMsg(queued.get(s.stepId) ?? ""), [s.stepId]);
+  /** Send a decision with the box's text; empty the box once it went through (kept on failure, so nothing is lost). */
+  const send = async (kind: DecisionKind) => {
+    if (await onDecide(kind, msg)) setMsg("");
+  };
   const text = msg.trim();
   const accept = canAccept(s) && !busy;
   const decline = canDecline(s) && !busy;
@@ -222,7 +253,7 @@ export function StepCard({
               onKeyDown={(e) => {
                 if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && ask) {
                   e.preventDefault();
-                  onDecide("ask", msg);
+                  void send("ask");
                 }
               }}
             />
@@ -261,13 +292,13 @@ export function StepCard({
               >
                 {isQueued ? (text !== (queued.get(s.stepId) ?? "") ? "Update approval & next ↓" : "✓ Approved · next ↓") : text ? "Approve with comment & next ↓" : "Approve & next ↓"}
               </button>
-              <button className="btn" disabled={!accept} title={s.stale ? "Stale: refresh first" : s.blocked ? `Blocked by ${s.blockedBy.join(", ")}` : "Accept and send to Claude now (a)"} onClick={() => onDecide("accept", msg)}>
+              <button className="btn" disabled={!accept} title={s.stale ? "Stale: refresh first" : s.blocked ? `Blocked by ${s.blockedBy.join(", ")}` : "Accept and send to Claude now (a)"} onClick={() => void send("accept")}>
                 Accept now ▶
               </button>
-              <button className="btn" disabled={!ask} title="q focuses the box · Ctrl+Enter" onClick={() => onDecide("ask", msg)}>
+              <button className="btn" disabled={!ask} title="q focuses the box · Ctrl+Enter" onClick={() => void send("ask")}>
                 Ask
               </button>
-              <button className="btn" disabled={!decline} title="d" onClick={() => onDecide("decline", msg)}>
+              <button className="btn" disabled={!decline} title="d" onClick={() => void send("decline")}>
                 Decline
               </button>
             </>

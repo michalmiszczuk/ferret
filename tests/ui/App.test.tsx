@@ -32,6 +32,9 @@ const api = vi.hoisted(() => ({
   startJob: vi.fn(),
   pickFolder: vi.fn(),
   NeedsRepo: class NeedsRepo extends Error {},
+  fetchAgents: vi.fn(async () => []),
+  markAgentSeen: vi.fn(async () => ({ ok: true })),
+  clearEndedAgents: vi.fn(async () => ({ removed: 0 })),
 }));
 vi.mock("../../src/ui/api", () => api);
 vi.mock("../../src/ui/components/CodeView", () => ({

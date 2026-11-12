@@ -304,6 +304,13 @@ export class ProposalStore extends EventEmitter {
     this.emitChange({ type: "proposal-deleted", proposalId: id });
   }
 
+  /** Deletes every proposal; returns how many. */
+  async clear(): Promise<number> {
+    const ids = [...this.proposals.keys()];
+    for (const id of ids) await this.delete(id);
+    return ids.length;
+  }
+
   /** Steps as the UI shows them: stale when the file no longer holds `before`, blocked when a dependency is not applied. */
   async views(proposal: Proposal, readFile: (rel: string) => Promise<string | null>): Promise<StepView[]> {
     const contents = new Map<string, string | null>();
@@ -329,9 +336,13 @@ export class ProposalStore extends EventEmitter {
         const content = await read(step.file!);
         if (content === null) stale = true;
         else {
+          // `before` may be part of a line (Edit's old_string can be): an exact substring match counts first,
+          // then the whitespace-tolerant whole-line match (re-indented code).
+          const lf = (s: string) => s.replace(/\r\n/g, "\n");
+          const exact = lf(content).includes(lf(step.before!));
           const lineStart = step.lineStart ?? 1;
           const lineEnd = step.lineEnd ?? lineStart;
-          stale = reanchor(content, { lineStart, lineEnd, snippet: step.before! }).anchor === "lost";
+          stale = !exact && reanchor(content, { lineStart, lineEnd, snippet: step.before! }).anchor === "lost";
         }
       }
       out.push({ ...step, stale, blocked: blockedBy.length > 0, blockedBy });

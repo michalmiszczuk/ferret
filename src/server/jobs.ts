@@ -1,5 +1,5 @@
 // Background jobs: headless reviews (one at a time) and reply drafts (own lane). Persists a short history.
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -56,6 +56,7 @@ export class JobManager extends EventEmitter {
   private reviewLaneBusy = false;
   private draftLaneBusy = false;
   private submitted = new Map<string, string>(); // jobId → reviewId
+  private sessionJobs = new Map<string, string>(); // headless run session id → jobId
   private scopes = new Map<string, { scope: ResolvedScope; expires: number }>();
   private jobScopes = new Map<string, ResolvedScope>();
   private jobTasks = new Map<string, NonNullable<StoredReview["task"]>>();
@@ -530,8 +531,20 @@ export class JobManager extends EventEmitter {
     }
   }
 
+  /** Badger: the job a headless run belongs to, by the session id it was started with. */
+  bySession(sessionId: string): Job | undefined {
+    const jobId = this.sessionJobs.get(sessionId);
+    if (jobId) return this.jobs.get(jobId);
+    for (const j of this.jobs.values()) if (j.sessionId === sessionId) return j; // jobs from before a restart
+    return undefined;
+  }
+
   private async execute(job: Job, run: RunOptions) {
-    const handle = (this.deps.runner ?? defaultRunClaude)(run);
+    // A known session id lets Badger show this run as "Ferret review" instead of hiding it with the courier runs.
+    const sessionId = randomUUID();
+    job.sessionId = sessionId;
+    this.sessionJobs.set(sessionId, job.id);
+    const handle = (this.deps.runner ?? defaultRunClaude)({ ...run, sessionId });
     this.handles.set(job.id, handle);
     const seenFiles = new Set<string>();
     handle.on("progress", (p: string) => {

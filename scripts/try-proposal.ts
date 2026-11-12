@@ -134,6 +134,16 @@ await store.delete(pb.id);
 await store.delete(pb2.id);
 ok("acceptSteps: dependency inside the batch accepted in order; applied / waiting / stale skipped with reasons");
 
+// `before` that is only part of a line is not stale (bug report from workflowbuilder-47)
+await fs.writeFile(aFile, "export const a = 1; // first\nexport const c = 3;\n");
+const partial = await store.create({ ...base, steps: [{ ...s1, before: "// first", after: "// the first one", lineStart: 1, lineEnd: 1 }] });
+assert.equal((await store.views(partial, readFile))[0].stale, false);
+const gone = await store.create({ ...base, steps: [{ ...s1, before: "// second", after: "// x", lineStart: 1, lineEnd: 1 }] });
+assert.equal((await store.views(gone, readFile))[0].stale, true);
+await store.delete(partial.id);
+await store.delete(gone.id);
+ok("a before that is part of a line is found (not stale); missing text is still stale");
+
 // validation
 await assert.rejects(store.create({ ...base, steps: [s1, { ...s3, stepId: "s1" }] }), /step s1: stepId is used twice/);
 await assert.rejects(store.create({ ...base, steps: [{ ...s2, dependsOn: ["nope"] }] }), /step s2: dependsOn nope is not a step of this proposal/);

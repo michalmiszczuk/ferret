@@ -1,4 +1,5 @@
 import express, { Router, type NextFunction, type Request, type Response } from "express";
+import type { EventEmitter } from "node:events";
 import { z } from "zod";
 import type { EnvStatus, FileResponse, StoreEvent } from "../shared/api-types";
 import { countBySeverity, toSummary } from "../shared/findings";
@@ -37,6 +38,8 @@ export interface ApiOptions {
   deliver?: (agent: string, text: string) => Promise<void>;
   whiteboard?: WhiteboardService;
   proposals?: ProposalStore;
+  /** Badger: emits agents-changed onto the SSE relay. */
+  agents?: EventEmitter;
 }
 
 export function createApiRouter(store: ReviewStore, opts: ApiOptions = {}): Router {
@@ -282,12 +285,14 @@ export function createApiRouter(store: ReviewStore, opts: ApiOptions = {}): Rout
     store.on("change", onChange);
     jobs?.on("change", onChange);
     proposals?.on("change", onChange);
+    opts.agents?.on("change", onChange);
     const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
     req.on("close", () => {
       clearInterval(ping);
       store.off("change", onChange);
       jobs?.off("change", onChange);
       proposals?.off("change", onChange);
+      opts.agents?.off("change", onChange);
     });
   });
 
@@ -770,6 +775,13 @@ function mountProposalRoutes(r: Router, proposals: ProposalStore, deliver?: ApiO
       const delivery = await send(p, acceptStepsCommand(id, accepted.map((s) => s.stepId)));
       const done = new Set(accepted.map((s) => s.stepId));
       res.json({ steps: (await views(p)).filter((s) => done.has(s.stepId)), skipped, ...delivery });
+    }),
+  );
+
+  r.delete(
+    "/proposals",
+    withStore(async (_req, res) => {
+      res.json({ deleted: await proposals.clear() });
     }),
   );
 

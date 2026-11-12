@@ -51,6 +51,15 @@ Step-by-step change approval: a Claude session proposes a task as ordered edit s
 - Teammate: the workflowbuilder Claude session (`workflowbuilder-5e`) drafted the spec and will run the E2E; open risk flagged to it: double approval (VS Code still prompts on Edit unless that session auto-accepts edits).
 - Suggested commit message: `Proposal mode: step-by-step change approval`.
 
+## Current step (2026-11-10): Badger (agents strip) — BUILT, manual E2E pending
+
+A slide-out strip on Ferret's left edge showing every live Claude Code session and its subagents (working / blocked on the user / finished-unseen / idle / started-before-hooks), fed by Claude Code `http` hooks that **Update Claude** merges into `~/.claude/settings.json`. Watching only, no control. herdr (herdr.dev) was studied as **inspiration only — nothing copied** (memory rule).
+
+- Spec: `docs/superpowers/specs/2026-11-10-agents-strip-design.md` (approved; §3 state rules incl. the ones learned from herdr's history; §11 spike results). Plan: `docs/superpowers/plans/2026-11-10-agents-strip.md`, Native execution, POC (no new tests). Ledger: `.superpowers/sdd/2026-11-10-agents-strip/progress.md`.
+- Code: `src/shared/agents.ts` (types, `HOOK_SUBSCRIPTIONS`, `HOOKS_VERSION`), `src/server/agents/{normalize,agent-store,routes,hooks-install}.ts`, wiring in `src/server/index.ts` (reconcile with `~/.claude/sessions` every 10 s; courier runs hidden; job runs get `--session-id` and show as "Ferret review"), `src/server/claude.ts` (status/connect include hooks), UI `src/ui/useAgents.ts`, `components/AgentsRail.tsx`, `AgentsDrawer.tsx`. Verified: `scripts/try-agents.ts` (all `ok:`), `scripts/spike-hooks.ts` (real payloads), typecheck, `npm test` 154/154, screenshots.
+- **Manual E2E still to do with the user**: restart Ferret, **Update Claude**, restart two chats; `/code-review` in one (children appear, finish, stay greyed); permission prompt + AskUserQuestion + Esc + `/clear` in the other; confirm the interrupt marker text (`INTERRUPT_MARKER` in `agent-store.ts`).
+- Suggested commit message: `Agents: watch all Claude sessions and their subagents`.
+
 ## After this step (agreed roadmap)
 
 1. ~~Send to ClickUp~~ — built 2026-10-18 (pulled ahead at the user's request): Export ▾ → Send to ClickUp… picks a person (searchable member list) and a task; the .md is attached to the task (ClickUp's API cannot attach files to chat — the user chose this over a Doc link after trying one) + summary comment + a DM to the person linking to it. A Task tab does attach+comment only. Personal token in `~/.review-app/clickup.json` (OAuth deferred); `src/server/clickup.ts`, verified against a mock (`scripts/try-clickup.ts`); task flow user-verified for real, the DM-to-person variant still to be tried.

@@ -44,6 +44,8 @@ export interface Job {
   progress?: string;
   /** Coarse stage of a review job: "Fetching the pull request", "Preparing the snapshot", "Reviewing", "Submitting". */
   phase?: string;
+  /** Session id of the job's latest headless Claude run (Badger links the run to this job). */
+  sessionId?: string;
   /** The last few activity lines, oldest first (live feed on the job card). */
   activity?: string[];
   /** Tool calls so far and distinct files read. */
@@ -64,6 +66,9 @@ export interface ClaudeStatus {
   skillsInstalled: boolean;
   skillsOutdated?: boolean; // installed skills are older than the app's → offer "Update Claude"
   mcpRegistered: boolean;
+  /** Badger: Ferret's hooks are in ~/.claude/settings.json; outdated = another port or an older hooks version. */
+  hooksInstalled?: boolean;
+  hooksOutdated?: boolean;
 }
 
 export interface ClaudeConnectResult {
@@ -74,7 +79,8 @@ export interface ClaudeConnectResult {
 export type StoreEvent =
   | { type: "review-created" | "review-updated" | "review-deleted"; reviewId: string }
   | { type: "job-updated"; jobId: string }
-  | { type: "proposal-created" | "proposal-updated" | "proposal-deleted"; proposalId: string };
+  | { type: "proposal-created" | "proposal-updated" | "proposal-deleted"; proposalId: string }
+  | { type: "agents-changed" };
 
 /** Proposal mode (see shared/proposal.ts): list entry and a step as the UI sees it. */
 export interface ProposalSummary {

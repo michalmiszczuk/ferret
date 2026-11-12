@@ -15,6 +15,12 @@ import { mountMcp } from "./mcp";
 import { skillRules } from "./prompts";
 import { ProposalStore } from "./proposal-store";
 import { ReviewStore } from "./store";
+import { listLiveSessions, type LiveSession } from "./claude-sessions";
+import { AgentStore, type AgentsJoin } from "./agents/agent-store";
+import { mountAgentsRoutes } from "./agents/routes";
+import { isInside } from "./agents/normalize";
+
+const RECONCILE_MS = 10_000;
 
 export const HOST = "127.0.0.1";
 
@@ -51,6 +57,8 @@ export interface ServerOptions {
   claudeInstalled?: () => Promise<{ installed: boolean; version?: string }>;
   /** Override the cross-session courier (dev scripts spy on it). Default: a headless Claude run with SendMessage. */
   deliver?: (agent: string, text: string) => Promise<void>;
+  /** Override the ~/.claude/sessions registry reader (dev scripts fake it). */
+  listLive?: () => Promise<LiveSession[]>;
 }
 
 export function createApp(opts: {
@@ -68,10 +76,13 @@ export function createApp(opts: {
   deliver?: (agent: string, text: string) => Promise<void>;
   whiteboard?: WhiteboardService;
   proposals?: ProposalStore;
+  agents?: AgentStore;
+  agentsJoin?: AgentsJoin;
 }): express.Express {
   const app = express();
   app.disable("x-powered-by");
   app.use(hostGuard(opts.getPort));
+  if (opts.agents) mountAgentsRoutes(app, { agents: opts.agents, join: opts.agentsJoin ?? (() => ({ reviews: [], proposals: [] })) });
   app.use(
     "/api",
     createApiRouter(opts.store, {
@@ -86,6 +97,7 @@ export function createApp(opts: {
       deliver: opts.deliver,
       whiteboard: opts.whiteboard,
       proposals: opts.proposals,
+      agents: opts.agents,
     }),
   );
   mountMcp(app, opts.store, () => `http://${HOST}:${opts.getPort()}`, {
@@ -112,6 +124,7 @@ export interface RunningServer {
   store: ReviewStore;
   jobs: JobManager;
   proposals: ProposalStore;
+  agents: AgentStore;
   close(): Promise<void>;
 }
 
@@ -150,6 +163,38 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
   await jobs.load();
   await jobs.sweepWorktrees(); // jobs from a previous run were just marked cancelled, so only reviews hold worktrees now
 
+  // Ferret's own headless runs fire the user's hooks too: review/draft jobs are shown (known session id), the courier
+  // runs that deliver decisions are dropped (sandbox cwd, unknown session).
+  const agents = new AgentStore({
+    file: path.join(home, "agents.json"),
+    log,
+    ignore: (e) => isInside(e.cwd, jobs.sandboxDir) && !jobs.bySession(e.sessionId),
+  });
+  await agents.load();
+  const agentsJoin: AgentsJoin = (s) => ({
+    reviews: store
+      .list()
+      .filter((r) => r.sessionId === s.sessionId)
+      .map((r) => ({ id: r.id, title: `${path.basename(r.repoRoot)} · ${r.findings.length} findings` })),
+    proposals: proposals
+      .list()
+      .filter((p) => p.sessionId === s.sessionId)
+      .map((p) => ({ id: p.id, title: p.task.title })),
+    ferretJob: (() => {
+      const job = jobs.bySession(s.sessionId);
+      return job ? { id: job.id, label: job.kind === "review" ? "Ferret review" : job.label } : undefined;
+    })(),
+  });
+  const listLive = opts.listLive ?? (() => listLiveSessions(undefined, { throwIfUnreadable: true }));
+  const reconcile = () =>
+    listLive()
+      .catch(() => null) // registry unreadable this time: don't end everything
+      .then((l) => agents.reconcile(l))
+      .catch((err) => log(`Agents: reconcile failed: ${(err as Error).message}`));
+  void reconcile();
+  const reconcileTimer = setInterval(reconcile, RECONCILE_MS);
+  reconcileTimer.unref();
+
   const app = createApp({
     store,
     jobs,
@@ -167,6 +212,8 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
       ((agent, text) => deliverToSession(agent, text, { sandboxDir: jobs.sandboxDir, claudePath: opts.claudePath ?? process.env.REVIEW_APP_CLAUDE })),
     whiteboard,
     proposals,
+    agents,
+    agentsJoin,
   });
   const server: Server = await new Promise((resolve, reject) => {
     const s = app.listen(port, HOST, () => resolve(s));
@@ -180,7 +227,10 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     store,
     jobs,
     proposals,
+    agents,
     close: async () => {
+      clearInterval(reconcileTimer);
+      await agents.flush();
       await jobs.shutdown(); // no claude/git process outlives the app
       await new Promise<void>((resolve) => {
         server.closeAllConnections();

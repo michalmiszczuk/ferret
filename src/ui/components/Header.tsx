@@ -19,6 +19,7 @@ interface Props {
   proposal: ProposalFull | null;
   onSwitchProposal(id: string): void;
   onDeleteProposal(): void;
+  onClearProposals(): void;
   claude: ClaudeStatus | null; // null = this server has no Claude integration (hide the control)
   connecting: boolean;
   onConnect(): void;
@@ -56,7 +57,7 @@ const MODES: [Mode, string][] = [
 ];
 
 export function Header({
-  mode, onMode, reviews, review, onSwitch, proposals, proposal, onSwitchProposal, onDeleteProposal,
+  mode, onMode, reviews, review, onSwitch, proposals, proposal, onSwitchProposal, onDeleteProposal, onClearProposals,
   claude, connecting, onConnect, onDelete, onClearAll, onReview,
   onDraftAll, draftingAll, onCopyMarkdown, onSaveMarkdown, onSendClickUp, onWhiteboard, onImportFile,
 }: Props) {
@@ -138,6 +139,11 @@ export function Header({
           Delete
         </button>
       )}
+      {!inReviews && proposals.length > 1 && (
+        <button className="btn quiet" title="Delete all proposals" onClick={onClearProposals}>
+          Clear all
+        </button>
+      )}
       {inReviews && reviews.length > 1 && (
         <button className="btn quiet" title="Delete all reviews" onClick={onClearAll}>
           Clear all
@@ -150,7 +156,7 @@ export function Header({
           <ConnectButton
             connecting={connecting}
             onConnect={onConnect}
-            update={claude.skillsInstalled && claude.mcpRegistered && Boolean(claude.skillsOutdated)}
+            update={claude.skillsInstalled && claude.mcpRegistered && Boolean(claude.skillsOutdated || claude.hooksOutdated || !claude.hooksInstalled)}
           />
         ))}
     </header>

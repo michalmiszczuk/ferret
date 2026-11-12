@@ -16,6 +16,9 @@ export interface LiveSession {
   sessionId: string;
   cwd: string;
   status: string; // "idle" | "busy" | …
+  pid: number;
+  /** When `status` last changed (ms since epoch). */
+  statusUpdatedAt?: number;
 }
 
 export function claudeHome(): string {
@@ -28,12 +31,14 @@ export function encodeProjectDir(dir: string): string {
 }
 
 /** Every live interactive session from ~/.claude/sessions (one registry file per process; stale pids are skipped). */
-export async function listLiveSessions(home = claudeHome()): Promise<LiveSession[]> {
+export async function listLiveSessions(home = claudeHome(), opts: { throwIfUnreadable?: boolean } = {}): Promise<LiveSession[]> {
   const dir = path.join(home, "sessions");
   let names: string[];
   try {
     names = await fs.readdir(dir);
-  } catch {
+  } catch (err) {
+    // No registry folder yet = no sessions; anything else (a lock, EBUSY) is "can't tell" for callers that care.
+    if (opts.throwIfUnreadable && (err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
     return [];
   }
   const out: LiveSession[] = [];
@@ -46,6 +51,7 @@ export async function listLiveSessions(home = claudeHome()): Promise<LiveSession
         name?: string;
         status?: string;
         kind?: string;
+        statusUpdatedAt?: number;
       };
       if (j.kind !== "interactive" || !j.name || !j.cwd || !j.sessionId || !j.pid) continue;
       try {
@@ -53,7 +59,8 @@ export async function listLiveSessions(home = claudeHome()): Promise<LiveSession
       } catch {
         continue;
       }
-      out.push({ name: j.name, sessionId: j.sessionId, cwd: j.cwd, status: j.status ?? "unknown" });
+      out.push({ name: j.name, sessionId: j.sessionId, cwd: j.cwd, status: j.status ?? "unknown", pid: j.pid,
+        statusUpdatedAt: typeof j.statusUpdatedAt === "number" ? j.statusUpdatedAt : undefined });
     } catch {
       // unreadable registry entry
     }
