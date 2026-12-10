@@ -68,6 +68,22 @@ export function Header({
       <div className="header-title">
         <img className="logo" src={logoUrl} alt="" width={28} height={28} />
         <strong>Ferret</strong>
+      </div>
+      {/* Navigation sits on the left beside the name; the current review's or proposal's title fills the middle. */}
+      <div className="segmented" role="group" aria-label="Mode">
+        {MODES.map(([m, label]) => (
+          <button key={m} aria-pressed={mode === m} onClick={() => onMode(m)}>
+            {label}
+            {m === "proposals" && proposals.some((p) => p.status === "active") ? ` · ${proposals.filter((p) => p.status === "active").length}` : ""}
+          </button>
+        ))}
+      </div>
+      {inReviews && (
+        <button className="btn fix review-btn" onClick={onReview}>
+          Review ▶
+        </button>
+      )}
+      <div className="header-scope">
         {inReviews && review && (
           <span className="muted scope-title" title={review.summary}>
             {review.source ? <SourceLabel source={review.source} /> : `${repoName(review.repoRoot)} · ${scopeLabel(review.scope)}`}
@@ -82,19 +98,6 @@ export function Header({
           </span>
         )}
       </div>
-      <div className="segmented" role="group" aria-label="Mode">
-        {MODES.map(([m, label]) => (
-          <button key={m} aria-pressed={mode === m} onClick={() => onMode(m)}>
-            {label}
-            {m === "proposals" && proposals.some((p) => p.status === "active") ? ` · ${proposals.filter((p) => p.status === "active").length}` : ""}
-          </button>
-        ))}
-      </div>
-      {inReviews && (
-        <button className="btn fix review-btn" onClick={onReview}>
-          Review ▶
-        </button>
-      )}
       {inReviews && reviews.length > 0 && (
         <select aria-label="Switch review" value={review?.id ?? ""} onChange={(e) => onSwitch(e.target.value)}>
           {reviews.map((r) => (
