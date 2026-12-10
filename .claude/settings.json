@@ -7,7 +7,8 @@
       "Bash(bash 'C:\\\\Users\\\\MichałMiszczuk/.claude/plugins/cache/claude-plugins-official/superpowers/7.0.0/skills/executing-plans/scripts/task-done' docs/superpowers/plans/2026-10-22-proposal-mode.md 2 3290639 -- npm run typecheck)",
       "PowerShell(npx tsx scripts/try-proposal.ts 2>&1)",
       "PowerShell(npm run typecheck 2>&1)",
-      "PowerShell($env:SCREENSHOT_URL=\"http://127.0.0.1:4480/p/p_cb42cc\"; npm run screenshot -- \"$env:TEMP\\\\ferret-shots\\\\p-timeline.png\" 2>&1 | Select-Object -Last 3)"
+      "PowerShell($env:SCREENSHOT_URL=\"http://127.0.0.1:4480/p/p_cb42cc\"; npm run screenshot -- \"$env:TEMP\\\\ferret-shots\\\\p-timeline.png\" 2>&1 | Select-Object -Last 3)",
+      "mcp__claude-artifacts__publish_files"
     ]
   }
 }
