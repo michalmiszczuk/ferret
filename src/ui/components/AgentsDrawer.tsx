@@ -42,11 +42,18 @@ function Child({ c, now }: { c: AgentChildView; now: number }) {
   );
 }
 
+const LINKS_SHOWN = 3;
+
 function Session({ s, now, onSeen, onReview, onProposal, onJob }: {
   s: AgentSessionView; now: number; onSeen: (id: string) => void;
   onReview: (id: string) => void; onProposal: (id: string) => void; onJob: () => void;
 }) {
   const what = s.status === "waiting" && s.waitingOn ? WAIT_LABEL[s.waitingOn] : s.status === "unknown" ? "no news yet: updates with this chat's next step (a chat opened before Ferret's hooks needs a restart)" : s.activity;
+  // A busy chat can have sent dozens of items: show the newest few (open proposals first), the rest behind "+N more".
+  const [allLinks, setAllLinks] = useState(false);
+  const shownProposals = allLinks ? s.proposals : s.proposals.slice(0, LINKS_SHOWN);
+  const shownReviews = allLinks ? s.reviews : s.reviews.slice(0, Math.max(0, LINKS_SHOWN - shownProposals.length));
+  const hidden = s.proposals.length + s.reviews.length - shownProposals.length - shownReviews.length;
   return (
     <li className={`agents-session ${s.status}`} onClick={() => s.unseen && onSeen(s.sessionId)}>
       <div className="agents-session-head">
@@ -60,16 +67,26 @@ function Session({ s, now, onSeen, onReview, onProposal, onJob }: {
       {s.status !== "working" && s.status !== "waiting" && s.lastMessage && <div className="agents-last">{s.lastMessage}</div>}
       {(s.reviews.length > 0 || s.proposals.length > 0 || s.ferretJob) && (
         <div className="agents-links">
-          {s.reviews.map((r) => (
-            <button key={r.id} className="chip" onClick={(e) => (e.stopPropagation(), onReview(r.id))} title={r.title}>
-              review {r.id}
-            </button>
-          ))}
-          {s.proposals.map((p) => (
+          {shownProposals.map((p) => (
             <button key={p.id} className="chip" onClick={(e) => (e.stopPropagation(), onProposal(p.id))} title={p.title}>
               proposal: {p.title}
             </button>
           ))}
+          {shownReviews.map((r) => (
+            <button key={r.id} className="chip" onClick={(e) => (e.stopPropagation(), onReview(r.id))} title={r.title}>
+              review {r.id}
+            </button>
+          ))}
+          {hidden > 0 && (
+            <button className="chip" onClick={(e) => (e.stopPropagation(), setAllLinks(true))}>
+              +{hidden} more
+            </button>
+          )}
+          {allLinks && s.reviews.length + s.proposals.length > LINKS_SHOWN && (
+            <button className="chip" onClick={(e) => (e.stopPropagation(), setAllLinks(false))}>
+              show less
+            </button>
+          )}
           {s.ferretJob && (
             <button className="chip" onClick={(e) => (e.stopPropagation(), onJob())}>
               job {s.ferretJob.id}

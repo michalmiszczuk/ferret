@@ -171,14 +171,18 @@ export async function startServer(opts: ServerOptions = {}): Promise<RunningServ
     ignore: (e) => isInside(e.cwd, jobs.sandboxDir) && !jobs.bySession(e.sessionId),
   });
   await agents.load();
+  // Badger links only what is still worth opening: proposals not yet done, and the chat's reviews, newest first.
+  const newestFirst = (a: { createdAt: string }, b: { createdAt: string }) => b.createdAt.localeCompare(a.createdAt);
   const agentsJoin: AgentsJoin = (s) => ({
     reviews: store
       .list()
       .filter((r) => r.sessionId === s.sessionId)
+      .sort(newestFirst)
       .map((r) => ({ id: r.id, title: `${path.basename(r.repoRoot)} · ${r.findings.length} findings` })),
     proposals: proposals
       .list()
-      .filter((p) => p.sessionId === s.sessionId)
+      .filter((p) => p.sessionId === s.sessionId && p.status !== "done")
+      .sort(newestFirst)
       .map((p) => ({ id: p.id, title: p.task.title })),
     ferretJob: (() => {
       const job = jobs.bySession(s.sessionId);
